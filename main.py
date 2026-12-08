@@ -66,13 +66,13 @@ def run_one_check() -> int:
     if first_run and not _flag("ALERT_ON_FIRST_RUN"):
         state.save(seen + [state.fingerprint(e["message_id"]) for e in reversed(emails)])
         important = sum(1 for e in emails if classify_email(e["from"], e["subject"])["important"])
-        send_telegram_message(
+        ok = send_telegram_message(
             "✅ <b>Placement Sentinel is connected.</b>\n"
             f"Recorded {len(emails)} recent messages ({important} placement-related) without alerting. "
             "You'll get an alert for every new placement mail from now on."
         )
         print(f"  First run: recorded {len(emails)} messages without alerts.")
-        return 0
+        return 0 if ok else 1
 
     sent = failed = new = 0
     for e in reversed(emails):  # oldest first, so alerts arrive in order
