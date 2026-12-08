@@ -1,0 +1,62 @@
+name: Check placement emails
+
+on:
+  schedule:
+    # Every 10 minutes (UTC). GitHub runs scheduled jobs on a best-effort basis, so expect
+    # some delay at busy times. Private repository? Use "*/30 * * * *" to stay inside the
+    # 2,000 free minutes a month (every run is billed as at least one minute).
+    - cron: "*/10 * * * *"
+  workflow_dispatch: {}   # "Run workflow" button in the Actions tab
+
+# The last step pushes seen_emails.txt back to the repository.
+permissions:
+  contents: write
+
+# Never run two checks at once: both would edit seen_emails.txt.
+concurrency:
+  group: check-inbox
+  cancel-in-progress: false
+
+jobs:
+  check-inbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run inbox check
+        env:
+          EMAIL_ADDRESS: ${{ secrets.EMAIL_ADDRESS }}
+          EMAIL_APP_PASSWORD: ${{ secrets.EMAIL_APP_PASSWORD }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ALERT_ON_FIRST_RUN: ${{ vars.ALERT_ON_FIRST_RUN }}
+        run: python run_once.py
+
+      # Runs even if an alert failed: what WAS handled must be saved, or the next run
+      # would send those alerts again.
+      - name: Save seen_emails.txt
+        if: always()
+        run: |
+          [ -f seen_emails.txt ] || exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add seen_emails.txt
+          if git diff --staged --quiet; then echo "No change."; exit 0; fi
+          git commit -m "Update seen_emails.txt [skip ci]"
+          for attempt in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            echo "Push failed (attempt $attempt), retrying..."; sleep 5
+          done
+          exit 1
